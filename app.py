@@ -647,12 +647,27 @@ with tab2:
     )
 
     # ---------------------------------------------------
-    # GRAFIK GABUNGAN: data AKTUAL (historis) bersandingan
-    # dengan garis PREDIKSI di satu chart yang sama
+    # GRAFIK GABUNGAN: data AKTUAL dibatasi HANYA tahun 2024,
+    # ditambah marker Data Aktual 2025 (jika tersedia) supaya
+    # bisa langsung dibandingkan dengan Prediksi 2025
     # ---------------------------------------------------
+    TAHUN_HISTORIS_TAMPIL = 2024
+    TAHUN_BANDING_AKTUAL = 2025
+
     actual_for_chart = (
-        df[df["Kabupaten/Kota"] == selected_city]
+        df[(df["Kabupaten/Kota"] == selected_city) & (df["Tahun"] == TAHUN_HISTORIS_TAMPIL)]
         .sort_values("Tahun")[["Tahun", "Timbulan Sampah Tahunan(ton)"]]
+        .rename(columns={"Timbulan Sampah Tahunan(ton)": "Volume"})
+    )
+
+    # Data aktual 2025 (kalau tersedia di dataset), ditampilkan terpisah
+    # sebagai titik pembanding langsung terhadap prediksi 2025
+    actual_2025_row = df[
+        (df["Kabupaten/Kota"] == selected_city) &
+        (df["Tahun"] == TAHUN_BANDING_AKTUAL)
+    ]
+    actual_2025_for_chart = (
+        actual_2025_row.sort_values("Tahun")[["Tahun", "Timbulan Sampah Tahunan(ton)"]]
         .rename(columns={"Timbulan Sampah Tahunan(ton)": "Volume"})
     )
 
@@ -661,7 +676,7 @@ with tab2:
         "Prediksi Timbulan Sampah Tahunan(ton)"
     ]].rename(columns={"Prediksi Timbulan Sampah Tahunan(ton)": "Volume"})
 
-    # Sambungkan titik terakhir data aktual ke titik pertama prediksi
+    # Sambungkan titik aktual 2024 ke titik pertama prediksi
     # supaya garis prediksi terlihat bersambung (bukan terputus)
     if not actual_for_chart.empty and not prediction_for_chart.empty:
         last_actual_point = actual_for_chart.tail(1)
@@ -688,15 +703,27 @@ with tab2:
     fig_pred.add_trace(go.Scatter(
         x=actual_for_chart["Tahun"],
         y=actual_for_chart["Volume"],
-        mode="lines+markers+text",
-        name="Data Aktual",
-        line=dict(width=4, color="#22c55e"),
-        marker=dict(size=9, color="#22c55e", line=dict(width=1.5, color="#052e1a")),
+        mode="markers+text",
+        name=f"Data Aktual {TAHUN_HISTORIS_TAMPIL}",
+        marker=dict(size=12, color="#22c55e", line=dict(width=1.5, color="#052e1a")),
         text=[format_angka(v) for v in actual_for_chart["Volume"]],
         textposition="top center",
-        textfont=dict(size=11, color="#bbf7d0"),
+        textfont=dict(size=12, color="#bbf7d0"),
         hovertemplate="Tahun %{x}<br>Aktual: %{y:,.2f} ton<extra></extra>"
     ))
+
+    if not actual_2025_for_chart.empty:
+        fig_pred.add_trace(go.Scatter(
+            x=actual_2025_for_chart["Tahun"],
+            y=actual_2025_for_chart["Volume"],
+            mode="markers+text",
+            name=f"Data Aktual {TAHUN_BANDING_AKTUAL}",
+            marker=dict(size=13, color="#38bdf8", symbol="circle", line=dict(width=1.5, color="#0c2f45")),
+            text=[format_angka(v) for v in actual_2025_for_chart["Volume"]],
+            textposition="top center",
+            textfont=dict(size=12, color="#bae6fd"),
+            hovertemplate="Tahun %{x}<br>Aktual: %{y:,.2f} ton<extra></extra>"
+        ))
 
     fig_pred.add_trace(go.Scatter(
         x=prediction_line_df["Tahun"],
@@ -727,7 +754,7 @@ with tab2:
 
     fig_pred.update_layout(
         title=dict(
-            text=f"Data Aktual vs Prediksi - {selected_city}",
+            text=f"Data Aktual {TAHUN_HISTORIS_TAMPIL} & {TAHUN_BANDING_AKTUAL} vs Prediksi - {selected_city}",
             font=dict(size=20)
         ),
         xaxis_title="Tahun",
@@ -757,6 +784,43 @@ with tab2:
     )
     st.plotly_chart(fig_pred, width="stretch")
 
+    if not actual_2025_for_chart.empty and TAHUN_BANDING_AKTUAL in prediction_for_chart["Tahun"].values:
+        nilai_aktual_2025_chart = float(actual_2025_for_chart["Volume"].iloc[0])
+        nilai_prediksi_2025_chart = float(
+            prediction_for_chart[prediction_for_chart["Tahun"] == TAHUN_BANDING_AKTUAL]["Volume"].iloc[0]
+        )
+        selisih_chart = nilai_prediksi_2025_chart - nilai_aktual_2025_chart
+        persen_chart = (selisih_chart / nilai_aktual_2025_chart) * 100 if nilai_aktual_2025_chart != 0 else 0
+
+        b1, b2, b3 = st.columns(3)
+
+        with b1:
+            st.markdown(f"""
+            <div class="metric-card">
+                <div class="metric-label">Data Aktual {TAHUN_BANDING_AKTUAL}</div>
+                <div class="metric-value">{format_angka(nilai_aktual_2025_chart)}</div>
+                <div class="metric-caption">ton/tahun</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        with b2:
+            st.markdown(f"""
+            <div class="metric-card">
+                <div class="metric-label">Data Prediksi {TAHUN_BANDING_AKTUAL}</div>
+                <div class="metric-value">{format_angka(nilai_prediksi_2025_chart)}</div>
+                <div class="metric-caption">ton/tahun</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        with b3:
+            st.markdown(f"""
+            <div class="metric-card">
+                <div class="metric-label">Selisih Prediksi vs Aktual {TAHUN_BANDING_AKTUAL}</div>
+                <div class="metric-value">{format_angka(abs(selisih_chart))}</div>
+                <div class="metric-caption">{persen_chart:+.2f}% dari data aktual</div>
+            </div>
+            """, unsafe_allow_html=True)
+
     st.caption(
         "🟢 Garis hijau = data timbulan sampah **aktual** (historis). "
         "🟠 Garis oranye putus-putus = hasil **prediksi** model untuk tahun-tahun ke depan. "
@@ -768,10 +832,18 @@ with tab2:
     # TABEL SANDING: Tahun | Data Aktual | Data Prediksi
     # digabung jadi satu tabel supaya angka aktual dan
     # prediksi mudah dibandingkan berdampingan per tahun
+    # (tabel ini pakai HISTORI LENGKAP, beda dengan grafik
+    # di atas yang histori-nya sengaja dibatasi ke 2024 saja)
     # ---------------------------------------------------
     st.markdown("Tabel sanding: data aktual vs prediksi")
 
-    tabel_aktual = actual_for_chart.rename(columns={"Volume": "Data Aktual (ton)"})
+    actual_full_history_for_chart = (
+        df[df["Kabupaten/Kota"] == selected_city]
+        .sort_values("Tahun")[["Tahun", "Timbulan Sampah Tahunan(ton)"]]
+        .rename(columns={"Timbulan Sampah Tahunan(ton)": "Volume"})
+    )
+
+    tabel_aktual = actual_full_history_for_chart.rename(columns={"Volume": "Data Aktual (ton)"})
     tabel_prediksi = prediction_for_chart.rename(columns={"Volume": "Data Prediksi (ton)"})
 
     tabel_sanding = pd.merge(
@@ -810,6 +882,58 @@ with tab2:
         data=csv_sanding,
         file_name=f"sanding_aktual_prediksi_{selected_city.replace(' ', '_')}.csv",
         mime="text/csv"
+    )
+
+    # ---------------------------------------------------
+    # GRAFIK BATANG BERDAMPINGAN: Data Aktual & Prediksi
+    # ditaruh bersebelahan per tahun (bukan garis menumpuk)
+    # supaya lebih mudah dibandingkan sekilas mata
+    # ---------------------------------------------------
+    st.markdown("### Grafik Batang: Data Aktual vs Data Prediksi (Bersandingan)")
+
+    fig_bar_sanding = go.Figure()
+
+    fig_bar_sanding.add_trace(go.Bar(
+        x=tabel_sanding["Tahun"],
+        y=tabel_sanding["Data Aktual (ton)"],
+        name="Data Aktual",
+        marker_color="#22c55e",
+        text=[format_angka(v) if pd.notna(v) else "" for v in tabel_sanding["Data Aktual (ton)"]],
+        textposition="outside",
+        hovertemplate="Tahun %{x}<br>Aktual: %{y:,.2f} ton<extra></extra>"
+    ))
+
+    fig_bar_sanding.add_trace(go.Bar(
+        x=tabel_sanding["Tahun"],
+        y=tabel_sanding["Data Prediksi (ton)"],
+        name="Data Prediksi",
+        marker_color="#f97316",
+        text=[format_angka(v) if pd.notna(v) else "" for v in tabel_sanding["Data Prediksi (ton)"]],
+        textposition="outside",
+        hovertemplate="Tahun %{x}<br>Prediksi: %{y:,.2f} ton<extra></extra>"
+    ))
+
+    fig_bar_sanding.update_layout(
+        title=f"Data Aktual vs Data Prediksi per Tahun (Batang Berdampingan) - {selected_city}",
+        xaxis_title="Tahun",
+        yaxis_title="Ton/Tahun",
+        barmode="group",
+        template="plotly_dark",
+        height=500,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=20, r=20, t=60, b=20),
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1),
+        xaxis=dict(dtick=1, showgrid=True, gridcolor="rgba(187,247,208,.08)"),
+        yaxis=dict(tickformat=",.0f", showgrid=True, gridcolor="rgba(187,247,208,.10)")
+    )
+    st.plotly_chart(fig_bar_sanding, width="stretch")
+
+    st.caption(
+        "🟢 Batang hijau = data aktual (histori). 🟠 Batang oranye = hasil prediksi. Untuk tahun "
+        "yang punya keduanya (misalnya tahun validasi), kedua batang muncul bersebelahan di kolom "
+        "tahun yang sama sehingga mudah dibandingkan."
     )
 
     # ---------------------------------------------------
@@ -1225,7 +1349,7 @@ with tab2:
     # PENJELASAN OTOMATIS: narasi kualitas model berdasarkan
     # nilai MAE, RMSE, R² yang sudah dihitung di atas
     # ---------------------------------------------------
-    skala_rata2_kota = actual_for_chart["Volume"].mean() if not actual_for_chart.empty else df["Timbulan Sampah Tahunan(ton)"].mean()
+    skala_rata2_kota = actual_full_history_for_chart["Volume"].mean() if not actual_full_history_for_chart.empty else df["Timbulan Sampah Tahunan(ton)"].mean()
 
     narasi_error, label_kualitas = interpretasi_model(
         mae=metrics["MAE"],
